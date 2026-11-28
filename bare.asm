@@ -287,7 +287,7 @@ colon_dispatch_table:
     dq 0, 0
 
 ; Version string
-version_str:    db "bare 0.2.60", 10, 0
+version_str:    db "bare 0.2.61", 10, 0
 version_str_len equ $ - version_str - 1
 
 ; Config file suffix
@@ -1807,8 +1807,13 @@ read_line:
     jnz .read_char           ; abbreviation was expanded, skip normal insert
 .not_space:
 
-    ; Clear prefix history search on any typed character
+    ; A typed character ends any history search or browsing: the next Up
+    ; searches afresh, with the line as typed as its prefix.
     mov qword [hist_prefix_len], 0
+    push rax                  ; al = the typed byte
+    mov rax, [hist_count]
+    mov [hist_pos], rax
+    pop rax
 
     ; Auto-pair step-over: typing the ) ] } " ' that is already under
     ; the cursor moves past it. Auto-pair put it there; inserting a
@@ -3125,13 +3130,23 @@ read_line:
 .space_clr: db ' '
 
 .hist_prev:
-    ; If line has content and prefix not yet saved, save it for prefix search
-    ; But only if we haven't started navigating history yet (hist_pos == hist_count)
-    cmp qword [hist_prefix_len], 0
-    jne .hp_have_prefix
+    ; An untouched recalled line: carry on, with the prefix if one is set
+    ; and one step back if not, as other shells do. Anything else (nothing
+    ; recalled yet, or the line was edited) starts afresh from the newest
+    ; entry with the line as the prefix. Typing after a recall used to walk
+    ; on from the old spot and ignore what was typed (2026-11-28).
     mov rax, [hist_pos]
     cmp rax, [hist_count]
-    jne .hp_no_prefix         ; already navigating, don't save prefix
+    jae .hp_fresh
+    call hist_same_as_line
+    jne .hp_fresh
+    cmp qword [hist_prefix_len], 0
+    jne .hp_have_prefix
+    jmp .hp_no_prefix
+.hp_fresh:
+    mov rax, [hist_count]
+    mov [hist_pos], rax
+    mov qword [hist_prefix_len], 0
     mov rax, [line_len]
     test rax, rax
     jz .hp_no_prefix
@@ -3173,6 +3188,8 @@ read_line:
     inc rcx
     jmp .hp_cmp
 .hp_match:
+    call hist_same_as_line    ; the line already reads so: nothing would
+    je .hp_search_back        ; change on screen, look further back
     mov [hist_pos], rax
     call load_hist_line
     jmp .read_char
@@ -3212,6 +3229,8 @@ read_line:
     inc rcx
     jmp .hn_cmp
 .hn_match:
+    call hist_same_as_line
+    je .hn_search_fwd
     mov [hist_pos], rax
     call load_hist_line
     jmp .read_char
@@ -4104,6 +4123,33 @@ read_line:
     pop r15
     pop r14
     jmp .read_char
+
+; hist_same_as_line: rax = history index. ZF=1 if that entry is the text
+; on the line. Goes by line_len: line_buf is not cut off with a 0 after a
+; Backspace. Keeps rax; clobbers rcx, rdx, rsi.
+hist_same_as_line:
+    mov rsi, [hist_lines + rax*8]
+    test rsi, rsi
+    jz .hsl_differ
+    mov rdx, [line_len]
+    xor ecx, ecx
+.hsl_loop:
+    cmp rcx, rdx
+    je .hsl_end
+    push rax
+    mov al, [rsi + rcx]
+    cmp al, [line_buf + rcx]
+    pop rax
+    jne .hsl_ret
+    inc rcx
+    jmp .hsl_loop
+.hsl_end:
+    cmp byte [rsi + rcx], 0       ; the entry ends where the line does
+.hsl_ret:
+    ret
+.hsl_differ:
+    cmp rsp, 0                    ; ZF=0
+    ret
 
 ; ── Load history line into line_buf ──────────────────────────────────
 load_hist_line:

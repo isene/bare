@@ -123,6 +123,17 @@ has() { grep -qF -- "$1" "$T/pty" && echo yes || echo no; }
 is "the list says how many names it left out" "$(has '+2')" yes
 is "tabbing past the last name shown lists the next ones" "$(has 'f5')" yes
 
+echo "== v0.2.61: Up finds lines that start with what you typed"
+# After one Up, typed text was ignored: the next Up stepped on to the line
+# before, starting with anything. And a match the same as the line looked
+# as if Up did nothing.
+fresh; printf 'echo hit > out\necho miss > out\necho other > out\n' > "$T/home/.bare_history"
+keys '\e[A' '\x15' 'echo h' '\e[A' '\n' 'exit\n'
+is "typing after an Up searches with what was typed" "$(cat out 2>/dev/null)" hit
+fresh; printf 'echo hit > out\necho h\n' > "$T/home/.bare_history"
+keys 'echo h' '\e[A' '\n' 'exit\n'
+is "the first Up skips a line that reads the same" "$(cat out 2>/dev/null)" hit
+
 echo
 [ $fail = 0 ] && echo "bare tests: all good" || echo "bare tests: FAILED"
 exit $fail
