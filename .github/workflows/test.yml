@@ -19,7 +19,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm
+          sudo apt-get install -y nasm strace
       - name: Build
         run: make
       - name: Run the checks
