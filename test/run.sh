@@ -134,6 +134,18 @@ fresh; printf 'echo hit > out\necho h\n' > "$T/home/.bare_history"
 keys 'echo h' '\e[A' '\n' 'exit\n'
 is "the first Up skips a line that reads the same" "$(cat out 2>/dev/null)" hit
 
+echo "== v0.2.62: the terminal is set for a command before it starts"
+# bare forked first and set the terminal back to line mode after. A command
+# that set raw mode at once (show, pointer) lost it when bare came second,
+# and then waited for Enter after each key. SlopOS lets the child go first
+# often enough to show it. Here strace lists the order: between the fork and
+# the wait, bare may not set the terminal.
+fresh; RUN="exec strace -f -o $T/st -e trace=fork,ioctl,wait4,execve $BARE" keys '/bin/true\n' 'exit\n'
+p=$(head -1 "$T/st" | cut -d' ' -f1)
+late=$(sed -n "/^$p  *fork()/,/^$p  *wait4(/p" "$T/st" | grep -c "^$p  *ioctl(0, TCSETSW")
+is "no terminal change between the fork and the wait" "$late" 0
+is "the command was started" "$(grep -c 'execve("/bin/true"' "$T/st")" 1
+
 echo
 [ $fail = 0 ] && echo "bare tests: all good" || echo "bare tests: FAILED"
 exit $fail

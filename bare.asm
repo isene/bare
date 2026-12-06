@@ -287,7 +287,7 @@ colon_dispatch_table:
     dq 0, 0
 
 ; Version string
-version_str:    db "bare 0.2.61", 10, 0
+version_str:    db "bare 0.2.62", 10, 0
 version_str_len equ $ - version_str - 1
 
 ; Config file suffix
@@ -6490,14 +6490,17 @@ parse_and_exec_simple:
 .paes_not_dir:
     add rsp, 144
 
-    ; External command: fork and exec
+    ; External command: fork and exec. The terminal goes to line mode
+    ; (ICANON + ECHO + ISIG) first: set after the fork, it could land
+    ; after the child had set raw mode, and undo it.
+    call enable_cooked_mode
     mov rax, SYS_FORK
     syscall
     test rax, rax
     jz .child_exec
     js .fork_error
 
-    ; Parent: set cooked mode so child gets normal terminal, then block wait
+    ; Parent: block wait
     mov [child_pid], rax
     mov r13, rax             ; save child pid
     ; Foreground job control: put child in its own process group and
@@ -6519,7 +6522,6 @@ parse_and_exec_simple:
     mov rdi, r13
     call tty_set_fg_pgrp     ; tcsetpgrp(0, child_pid)
 .paes_no_jobctl:
-    call enable_cooked_mode  ; ICANON + ECHO + ISIG for child
     sub rsp, 16
     ; Blocking wait; WUNTRACED (see Ctrl-Z) only with job control
     mov rdi, r13
