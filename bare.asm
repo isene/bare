@@ -287,7 +287,7 @@ colon_dispatch_table:
     dq 0, 0
 
 ; Version string
-version_str:    db "bare 0.2.62", 10, 0
+version_str:    db "bare 0.2.63", 10, 0
 version_str_len equ $ - version_str - 1
 
 ; Config file suffix
@@ -2109,23 +2109,22 @@ read_line:
 .kill_to_end:
     mov [line_len], r12
     mov byte [line_buf + r12], 0
-    ; Clear from cursor to end of line
-    mov rax, SYS_WRITE
-    mov rdi, 1
-    lea rsi, [.clr_eol]
-    mov rdx, 4
-    syscall
+    ; full_redraw counts rows, so a line wider than the screen is
+    ; cleared on every row it took. ESC[K cleared one row only.
+    call full_redraw
     jmp .read_char
-.clr_eol: db 27, '[', '0', 'K'
 
+; Home and End go through full_redraw too: it moves the cursor up and
+; down by rows. reposition_cursor sets a column on the cursor's own row,
+; which is the wrong row once the line is wider than the screen.
 .home:
     xor r12d, r12d
-    call reposition_cursor
+    call full_redraw
     jmp .read_char
 
 .end_of_line:
     mov r12, [line_len]
-    call reposition_cursor
+    call full_redraw
     jmp .read_char
 
 .copy_clipboard:
@@ -3119,15 +3118,8 @@ read_line:
     dec rcx
     jnz .del_shift
 .del_redraw:
-    call redraw_from_cursor
-    mov rax, SYS_WRITE
-    mov rdi, 1
-    lea rsi, [.space_clr]
-    mov rdx, 1
-    syscall
-    call reposition_cursor
+    call full_redraw        ; counts rows; see .home
     jmp .read_char
-.space_clr: db ' '
 
 .hist_prev:
     ; An untouched recalled line: carry on, with the prefix if one is set

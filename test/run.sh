@@ -146,6 +146,20 @@ late=$(sed -n "/^$p  *fork()/,/^$p  *wait4(/p" "$T/st" | grep -c "^$p  *ioctl(0,
 is "no terminal change between the fork and the wait" "$late" 0
 is "the command was started" "$(grep -c 'execve("/bin/true"' "$T/st")" 1
 
+echo "== v0.2.63: a line wider than the screen"
+# Home, End and Delete set a column on the cursor's own row. On a line that
+# took two rows they landed on the wrong row, and Delete left old letters.
+# The pty is 40 wide and the line 60, so Home must move the cursor up.
+printf -v wide '%*s' 60 ''; wide=${wide// /x}
+fresh; RUN="stty cols 40; exec $BARE" keys "echo $wide" '\x03' 'exit\n'
+before=$(grep -o $'\e\[[1-9]A\r' "$T/pty" | wc -l)
+fresh; RUN="stty cols 40; exec $BARE" keys "echo $wide" '\e[H' '\e[F' '\x03' 'exit\n'
+after=$(grep -o $'\e\[[1-9]A\r' "$T/pty" | wc -l)
+[ "$after" -gt "$before" ] && is "Home on a two-row line moves the cursor up" yes yes ||
+    is "Home on a two-row line moves the cursor up" "$before to $after" "more"
+fresh; RUN="stty cols 40; exec $BARE" keys "$wide > out" '\e[H' '\e[3~' 'echo a' '\n' 'exit\n'
+is "Delete at the start of a two-row line" "$(cat out 2>/dev/null)" "a${wide#x}"
+
 echo
 [ $fail = 0 ] && echo "bare tests: all good" || echo "bare tests: FAILED"
 exit $fail
