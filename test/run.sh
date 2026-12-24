@@ -159,6 +159,12 @@ after=$(grep -o $'\e\[[1-9]A\r' "$T/pty" | wc -l)
     is "Home on a two-row line moves the cursor up" "$before to $after" "more"
 fresh; RUN="stty cols 40; exec $BARE" keys "$wide > out" '\e[H' '\e[3~' 'echo a' '\n' 'exit\n'
 is "Delete at the start of a two-row line" "$(cat out 2>/dev/null)" "a${wide#x}"
+# Delete drew by itself and left the editor's copy of the screen stale. After
+# Up, Home and Delete to an empty line, the next Up loaded the same line but
+# drew nothing: the line was there, unseen, and Enter would have run it.
+fresh; printf 'zq abc def\n' > "$T/home/.bare_history"
+keys '\e[A' '\e[H' '\e[3~\e[3~\e[3~\e[3~\e[3~\e[3~\e[3~\e[3~\e[3~\e[3~' '\e[A' '\x03' 'exit\n'
+is "Up shows the line again after Delete emptied it" "$(grep -o 'zq abc def' "$T/pty" | wc -l)" 2
 
 echo
 [ $fail = 0 ] && echo "bare tests: all good" || echo "bare tests: FAILED"
